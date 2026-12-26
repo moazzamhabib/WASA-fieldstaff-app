@@ -132,6 +132,44 @@
         </div>
     </div>
 
+    <!-- Same-Month Duplicate Account RFI Permission Modal -->
+    <div id="duplicateRfiModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 hidden opacity-0 transition-opacity duration-200">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-amber-100 space-y-4">
+            <div class="flex items-center space-x-3 text-amber-600">
+                <div class="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-xl">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                </div>
+                <div>
+                    <h3 class="font-bold text-slate-900 text-base">Duplicate in Same Month</h3>
+                    <p id="duplicateRfiSub" class="text-xs text-slate-500">RFI permission required</p>
+                </div>
+            </div>
+
+            <div id="duplicateRfiDetails" class="text-xs text-slate-600 bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-1">
+                <!-- Populated dynamically -->
+            </div>
+            
+            <form onsubmit="verifyDuplicateRfiAction(event)" class="space-y-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">RFI Password *</label>
+                    <input type="password" id="duplicateRfiInputPassword" required placeholder="Enter RFI password to allow..."
+                        class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white transition">
+                </div>
+                <div id="duplicateRfiAuthError" class="hidden text-xs text-rose-600 font-medium bg-rose-50 p-2 rounded-lg text-center">
+                    Incorrect password for this RFI. Duplicate entry blocked.
+                </div>
+                <div class="flex justify-end space-x-2 pt-2">
+                    <button type="button" onclick="closeDuplicateRfiModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-xl transition">
+                        Cancel
+                    </button>
+                    <button type="submit" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium rounded-xl transition shadow-md shadow-amber-600/20">
+                        Allow Duplicate Entry
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Delete All Entries Security Warning & Authorization Modal -->
     <div id="deleteAllModal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 flex items-center justify-center p-4 hidden opacity-0 transition-opacity duration-200">
         <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-rose-100 space-y-4">
@@ -346,7 +384,7 @@
                             <option value="Paying in Installments">Paying in Installments</option>
                             <option value="Disconnected / Not Paying">Disconnected / Not Paying</option>
                             <option value="Sewerage Block">Sewerage Block</option>
-                            <option value="Notice / Filed Status">Notice / Filed Status</option>
+                            <option value="Aquifer">Aquifer</option>
                             <option value="Warning ⚠️ to Pay Bill">Warning ⚠️ to Pay Bill</option>
                         </select>
                     </div>
@@ -615,6 +653,8 @@
         let records = [];
         let pendingRecordKey = "";
         let pendingActionType = "";
+        let pendingDuplicateRecord = null;
+        let pendingDuplicateRfiName = "";
         let parsedImportRecords = [];
 
         window.onload = function() {
@@ -660,7 +700,7 @@
         }
 
         function handleStatusChange(status) {
-            if (['Disconnected / Not Paying', 'Notice / Filed Status', 'Warning ⚠️ to Pay Bill', 'Sewerage Block'].includes(status)) {
+            if (['Disconnected / Not Paying', 'Aquifer', 'Warning ⚠️ to Pay Bill', 'Sewerage Block'].includes(status)) {
                 document.getElementById('recoveryAmount').value = '0';
             }
         }
@@ -677,7 +717,6 @@
         // Normalizes any date input/Excel date into strict YYYY-MM-DD for accurate filtering
         function normalizeDateStr(val) {
             if (val === null || val === undefined || val === '') return '';
-            // Handle Excel numeric serial dates
             if (typeof val === 'number') {
                 const excelEpoch = new Date(Date.UTC(1899, 11, 30));
                 const dt = new Date(excelEpoch.getTime() + val * 86400000);
@@ -685,7 +724,6 @@
             }
             const str = String(val).trim();
             if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
-            // Handle DD/MM/YYYY or DD-MM-YYYY
             const dmyMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
             if (dmyMatch) {
                 return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
@@ -711,6 +749,86 @@
             return normalizeDateStr(r.collectionDate);
         }
 
+        function normalizeAccountId(acc) {
+            return String(acc || '').trim().toLowerCase();
+        }
+
+        function getMonthKey(dateStr) {
+            const norm = normalizeDateStr(dateStr);
+            return /^\d{4}-\d{2}-\d{2}$/.test(norm) ? norm.slice(0, 7) : '';
+        }
+
+        function findSameMonthDuplicates(newRecord) {
+            const targetAcc = normalizeAccountId(newRecord.accountNumber);
+            if (!targetAcc) return [];
+
+            const targetMonths = new Set([
+                getMonthKey(newRecord.collectionDate),
+                getMonthKey(newRecord.entryDate)
+            ].filter(Boolean));
+
+            if (targetMonths.size === 0) return [];
+
+            return records.filter(r => {
+                if (normalizeAccountId(r.accountNumber) !== targetAcc) return false;
+                const recMonth = getMonthKey(r.collectionDate);
+                const entMonth = getMonthKey(getRecordEntryDate(r));
+                return (recMonth && targetMonths.has(recMonth)) || (entMonth && targetMonths.has(entMonth));
+            });
+        }
+
+        function openDuplicateRfiModal(record, matches) {
+            const latestMatch = matches[0];
+            const rfiName = (record.nameRfi || latestMatch.nameRfi || '').trim();
+            const monthLabel = getMonthKey(record.collectionDate) || getMonthKey(record.entryDate) || 'current month';
+            const existingAmt = (Number(latestMatch.recoveryAmount) || 0).toLocaleString();
+            const existingDate = normalizeDateStr(latestMatch.collectionDate) || getRecordEntryDate(latestMatch);
+
+            pendingDuplicateRecord = record;
+            pendingDuplicateRfiName = rfiName;
+
+            document.getElementById('duplicateRfiSub').innerText = rfiName
+                ? `Requires RFI (${rfiName}) password`
+                : 'Requires RFI password';
+            document.getElementById('duplicateRfiDetails').innerHTML = `
+                <div><strong>Account:</strong> ${record.accountNumber}</div>
+                <div><strong>Month:</strong> ${monthLabel} (${matches.length} existing entr${matches.length > 1 ? 'ies' : 'y'})</div>
+                <div><strong>Last Entry:</strong> Rs. ${existingAmt} on ${existingDate} (${latestMatch.status || 'Logged'})</div>
+            `;
+            document.getElementById('duplicateRfiInputPassword').value = '';
+            document.getElementById('duplicateRfiAuthError').classList.add('hidden');
+
+            const modal = document.getElementById('duplicateRfiModal');
+            modal.classList.remove('hidden');
+            setTimeout(() => modal.classList.remove('opacity-0'), 10);
+        }
+
+        function closeDuplicateRfiModal() {
+            const modal = document.getElementById('duplicateRfiModal');
+            modal.classList.add('opacity-0');
+            setTimeout(() => modal.classList.add('hidden'), 200);
+            pendingDuplicateRecord = null;
+            pendingDuplicateRfiName = '';
+        }
+
+        function verifyDuplicateRfiAction(e) {
+            e.preventDefault();
+            if (!pendingDuplicateRecord) return;
+
+            const enteredPass = document.getElementById('duplicateRfiInputPassword').value.trim();
+            const correctPass = rfiPasswords[pendingDuplicateRfiName];
+
+            if (correctPass && correctPass === enteredPass) {
+                const recordToSave = { ...pendingDuplicateRecord };
+                closeDuplicateRfiModal();
+                window.addRecordToCloud(recordToSave);
+                resetForm();
+            } else {
+                document.getElementById('duplicateRfiAuthError').classList.remove('hidden');
+                document.getElementById('duplicateRfiInputPassword').value = '';
+            }
+        }
+
         function handleFormSubmit(e) {
             e.preventDefault();
             const editKey = document.getElementById('editKey').value;
@@ -731,6 +849,11 @@
             };
 
             if (!editKey) {
+                const duplicates = findSameMonthDuplicates(record);
+                if (duplicates.length > 0) {
+                    openDuplicateRfiModal(record, duplicates);
+                    return;
+                }
                 window.addRecordToCloud(record);
             } else {
                 window.updateRecordInCloud(editKey, record);
@@ -919,7 +1042,6 @@
             }
         }
 
-        // Uses active filtered dataset so MD-level views always stay up to date & accurate
         function updateStats() {
             const activeRecords = getFilteredRecords();
             const totalCount = activeRecords.length;
@@ -1076,7 +1198,7 @@
             window.importRecordsToCloud(recordsToUpload, mode);
         }
 
-function getFilteredExportData() {
+        function getFilteredExportData() {
             const filtered = getFilteredRecords();
             return filtered.map(({ _key, timestamp, ...rest }) => ({
                 ...rest,
@@ -1128,9 +1250,10 @@ function getFilteredExportData() {
             document.body.removeChild(link);
             showToast("Filtered CSV downloaded successfully!", "success");
         }
+
         function copyToClipboard() {
             if (records.length === 0) return;
-            const tsvContent = getCleanExportData().map(r => Object.values(r).join("\t")).join("\n");
+            const tsvContent = getFilteredExportData().map(r => Object.values(r).join("\t")).join("\n");
             navigator.clipboard.writeText(tsvContent).then(() => showToast("Copied to clipboard!", "success"));
         }
 
@@ -1170,7 +1293,6 @@ function getFilteredExportData() {
         const recordsRef = ref(db, 'global_field_records');
         const connectedRef = ref(db, '.info/connected');
 
-        // Monitor live Firebase connection status
         onValue(connectedRef, (snap) => {
             const badge = document.getElementById('syncStatusBadge');
             const dot = document.getElementById('syncStatusDot');
@@ -1187,7 +1309,6 @@ function getFilteredExportData() {
             }
         });
 
-        // Listen for real-time updates across all devices
         onValue(recordsRef, (snapshot) => {
             const data = snapshot.val();
             if (!data) {
