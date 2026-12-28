@@ -458,13 +458,19 @@
 
                 <!-- Filters -->
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-4 bg-slate-50 p-3 rounded-2xl border border-slate-200 items-end">
-                    <div class="sm:col-span-5">
+                    <div class="sm:col-span-3">
                         <label class="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Filter by Ward</label>
                         <select id="filterWard" onchange="applyFilters()" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500">
                             <option value="">All Wards</option>
                         </select>
                     </div>
-                    <div class="sm:col-span-5">
+                    <div class="sm:col-span-4">
+                        <label class="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Filter by RFI</label>
+                        <select id="filterRfi" onchange="applyFilters()" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500">
+                            <option value="">All RFIs</option>
+                        </select>
+                    </div>
+                    <div class="sm:col-span-3">
                         <label class="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Filter by Date of Entry</label>
                         <input type="date" id="filterDate" onchange="applyFilters()" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500">
                     </div>
@@ -690,6 +696,20 @@
             
             wardSelect.innerHTML = '<option value="">Select Ward...</option>' + uniqueWards.map(w => `<option value="${w}">Ward No ${w}</option>`).join('');
             filterWardSelect.innerHTML = '<option value="">All Wards</option>' + uniqueWards.map(w => `<option value="${w}">Ward No ${w}</option>`).join('');
+            populateRfiFilterDropdown();
+        }
+
+        function populateRfiFilterDropdown() {
+            const filterRfiSelect = document.getElementById('filterRfi');
+            if (!filterRfiSelect) return;
+            const prev = filterRfiSelect.value;
+            const rfiSet = new Set([
+                ...wardMappingData.map(item => item.rfi).filter(Boolean),
+                ...records.map(r => String(r.nameRfi || '').trim()).filter(Boolean)
+            ]);
+            const sortedRfis = [...rfiSet].sort((a, b) => a.localeCompare(b));
+            filterRfiSelect.innerHTML = '<option value="">All RFIs</option>' + sortedRfis.map(rfi => `<option value="${rfi.replace(/"/g, '&quot;')}">${rfi}</option>`).join('');
+            if (sortedRfis.includes(prev)) filterRfiSelect.value = prev;
         }
 
         function handleWardChange(selectedWard) {
@@ -863,14 +883,17 @@
 
         function getFilteredRecords() {
             const wardFilter = String(document.getElementById('filterWard').value || '').trim();
+            const rfiFilter = String(document.getElementById('filterRfi')?.value || '').trim();
             const dateFilter = normalizeDateStr(document.getElementById('filterDate').value || '');
 
             return records.filter(r => {
                 const recordWard = String(r.wardNo || '').replace(/^Ward\s*(No\.?)?\s*/i, '').trim();
+                const recordRfi = String(r.nameRfi || '').trim();
                 const recordEntryDate = getRecordEntryDate(r);
                 const matchWard = !wardFilter || recordWard === wardFilter;
+                const matchRfi = !rfiFilter || recordRfi === rfiFilter;
                 const matchDate = !dateFilter || recordEntryDate === dateFilter;
-                return matchWard && matchDate;
+                return matchWard && matchRfi && matchDate;
             });
         }
 
@@ -882,6 +905,7 @@
 
         function resetFilters() {
             document.getElementById('filterWard').value = "";
+            if (document.getElementById('filterRfi')) document.getElementById('filterRfi').value = "";
             document.getElementById('filterDate').value = "";
             applyFilters();
         }
@@ -894,7 +918,11 @@
             const tbody = document.getElementById('logTableBody');
             const emptyState = document.getElementById('emptyState');
             const filtered = getFilteredRecords();
-            const isFiltered = Boolean(document.getElementById('filterWard').value || document.getElementById('filterDate').value);
+            const isFiltered = Boolean(
+                document.getElementById('filterWard').value ||
+                document.getElementById('filterRfi')?.value ||
+                document.getElementById('filterDate').value
+            );
 
             document.getElementById('badge-count').innerText = isFiltered
                 ? `${filtered.length} of ${records.length}`
@@ -1037,7 +1065,7 @@
                 closeDeleteAllModal();
                 window.clearCloudRecords();
             } else {
-                document.getElementById('deleteAllAuthError').classList.add('hidden');
+                document.getElementById('deleteAllAuthError').classList.remove('hidden');
                 document.getElementById('deleteAllInputPassword').value = '';
             }
         }
@@ -1214,10 +1242,12 @@
             }
             
             const wardFilter = document.getElementById('filterWard').value;
+            const rfiFilter = document.getElementById('filterRfi')?.value;
             const dateFilter = document.getElementById('filterDate').value;
             let fileSuffix = getTodayString();
             if (wardFilter) fileSuffix = `Ward_${wardFilter}_${fileSuffix}`;
-            else if (dateFilter) fileSuffix = `Date_${dateFilter}_${fileSuffix}`;
+            if (rfiFilter) fileSuffix = `RFI_${rfiFilter.replace(/[^a-zA-Z0-9]+/g, '_')}_${fileSuffix}`;
+            if (dateFilter) fileSuffix = `Date_${dateFilter}_${fileSuffix}`;
 
             const worksheet = XLSX.utils.json_to_sheet(activeData);
             const workbook = XLSX.utils.book_new();
@@ -1234,10 +1264,12 @@
             }
 
             const wardFilter = document.getElementById('filterWard').value;
+            const rfiFilter = document.getElementById('filterRfi')?.value;
             const dateFilter = document.getElementById('filterDate').value;
             let fileSuffix = getTodayString();
             if (wardFilter) fileSuffix = `Ward_${wardFilter}_${fileSuffix}`;
-            else if (dateFilter) fileSuffix = `Date_${dateFilter}_${fileSuffix}`;
+            if (rfiFilter) fileSuffix = `RFI_${rfiFilter.replace(/[^a-zA-Z0-9]+/g, '_')}_${fileSuffix}`;
+            if (dateFilter) fileSuffix = `Date_${dateFilter}_${fileSuffix}`;
 
             const worksheet = XLSX.utils.json_to_sheet(activeData);
             const csvOutput = XLSX.utils.sheet_to_csv(worksheet);
@@ -1320,6 +1352,7 @@
                     .map(([key, val]) => ({ ...val, _key: key }))
                     .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
             }
+            populateRfiFilterDropdown();
             renderTable();
             updateStats();
             updateRealTimeSummaries();
