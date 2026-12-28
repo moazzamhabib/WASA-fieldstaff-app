@@ -1011,6 +1011,7 @@
                 if (targetAction === 'delete') {
                     window.deleteRecordFromCloud(targetKey);
                 } else if (targetAction === 'edit') {
+                    const existingAmount = Number(target.recoveryAmount);
                     document.getElementById('editKey').value = targetKey;
                     document.getElementById('wardNo').value = String(target.wardNo).trim();
                     handleWardChange(target.wardNo);
@@ -1018,8 +1019,8 @@
                     document.getElementById('accountNumber').value = target.accountNumber;
                     document.getElementById('entryDate').value = getRecordEntryDate(target) || getTodayString();
                     document.getElementById('collectionDate').value = normalizeDateStr(target.collectionDate);
-                    document.getElementById('recoveryAmount').value = target.recoveryAmount;
                     document.getElementById('statusSelect').value = target.status;
+                    document.getElementById('recoveryAmount').value = Number.isFinite(existingAmount) ? existingAmount : '';
                     document.getElementById('remarks').value = target.remarks || "";
 
                     document.getElementById('form-title').innerText = "Edit Entry Record";
