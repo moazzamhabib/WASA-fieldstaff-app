@@ -720,9 +720,7 @@
         }
 
         function handleStatusChange(status) {
-            if (['Disconnected / Not Paying', 'Aquifer', 'Warning ⚠️ to Pay Bill', 'Sewerage Block'].includes(status)) {
-                document.getElementById('recoveryAmount').value = '0';
-            }
+            // Keep recoveryAmount untouched so staff can record amounts for DC, Aquifer, etc.
         }
 
         // Local-timezone-safe YYYY-MM-DD generator (prevents UTC midnight shift bugs)
